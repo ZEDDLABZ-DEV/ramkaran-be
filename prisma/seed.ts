@@ -28,6 +28,7 @@ async function main() {
       { name: 'create_project_files' },
       { name: 'update_project_files' },
       { name: 'delete_project_files' },
+      { name: 'manage_budget' },
     ],
     skipDuplicates: true,
   });

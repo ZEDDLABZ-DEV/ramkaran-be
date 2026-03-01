@@ -30,6 +30,9 @@ model User {
   TeamLead        Teams[]    @relation("TeamLead")
   role            Role?      @relation(fields: [roleId], references: [id])
   roleId          String?
+  supervisorBudgets  DailyBudget[]   @relation("SupervisorBudgets")
+  assignedBudgets    DailyBudget[]   @relation("AssignedBudgets")
+  budgetExpenses     BudgetExpense[] @relation("BudgetExpenses")
 }
 
 model Auth {
@@ -372,6 +375,35 @@ enum GRNStatus {
   COMPLETED
   PARTIALLY_RECEIVED
   REJECTED
+}
+
+model DailyBudget {
+  id             String          @id @default(cuid())
+  date           DateTime
+  amount         Float
+  description    String?
+  supervisorId   String
+  supervisor     User            @relation("SupervisorBudgets", fields: [supervisorId], references: [id])
+  assignedById   String
+  assignedBy     User            @relation("AssignedBudgets", fields: [assignedById], references: [id])
+  expenses       BudgetExpense[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@unique([supervisorId, date])
+}
+
+model BudgetExpense {
+  id             String      @id @default(cuid())
+  dailyBudgetId  String
+  dailyBudget    DailyBudget @relation(fields: [dailyBudgetId], references: [id], onDelete: Cascade)
+  amount         Float
+  description    String
+  category       String?
+  spentById      String
+  spentBy        User        @relation("BudgetExpenses", fields: [spentById], references: [id])
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
 }
 
 enum VendorStatus {
