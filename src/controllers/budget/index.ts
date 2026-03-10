@@ -186,7 +186,8 @@ export const addExpense = async (req: AuthRequest, res: Response) => {
 // Delete an expense
 export const deleteExpense = async (req: AuthRequest, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) return error(res, 'Expense ID is required', 400);
 
     const expense = await prisma.budgetExpense.findUnique({
       where: { id },
@@ -208,7 +209,8 @@ export const deleteExpense = async (req: AuthRequest, res: Response) => {
 // Admin: Delete a daily budget
 export const deleteBudget = async (req: AuthRequest, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) return error(res, 'Budget ID is required', 400);
 
     const budget = await prisma.dailyBudget.findUnique({ where: { id } });
     if (!budget) return error(res, 'Budget not found', 404);
