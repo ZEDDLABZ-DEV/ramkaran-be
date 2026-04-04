@@ -196,7 +196,7 @@ function parseLabourStatus(raw: unknown): 'ACTIVE' | 'INACTIVE' | undefined {
   return undefined;
 }
 
-/** Add labour — JSON or multipart (files: aadhaarFront, aadhaarBack, panFront, panBack → S3) */
+/** Add labour — JSON or multipart (files → S3). PAN back (`panBack` / `panBackUrl`) is optional. */
 export const addLabour = async (req: AuthRequest, res: Response) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;

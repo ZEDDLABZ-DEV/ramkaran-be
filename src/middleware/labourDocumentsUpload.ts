@@ -6,7 +6,7 @@ import {
 
 const memory = multer.memoryStorage();
 
-/** Aadhaar front/back + PAN front/back — PDF or images; URLs still accepted via JSON body when no file. */
+/** Aadhaar front/back + PAN front + optional PAN back — PDF or images; body URL fields optional. */
 export const labourDocumentsUpload = multer({
   storage: memory,
   limits: { fileSize: 10 * 1024 * 1024 },

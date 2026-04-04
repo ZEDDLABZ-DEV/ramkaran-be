@@ -102,7 +102,7 @@
           "raw": "{\n  \"name\": \"Ram Kumar\",\n  \"address\": \"Village Road, Sector 4\",\n  \"age\": 28,\n  \"gender\": \"Male\",\n  \"phone\": \"9123456789\",\n  \"email\": \"\",\n  \"skills\": [\"masonry\", \"concrete\"],\n  \"experience\": \"5 years\",\n  \"aadhaarNumber\": \"123456789012\",\n  \"aadhaarFrontUrl\": \"\",\n  \"aadhaarBackUrl\": \"\",\n  \"panNumber\": \"ABCDE1234F\",\n  \"panFrontUrl\": \"\",\n  \"rateDayShift\": 800,\n  \"rateEveningShift\": 900,\n  \"rateNightShift\": 1000,\n  \"rateLateNightShift\": 1100,\n  \"status\": \"ACTIVE\"\n}"
         },
         "url": "{{baseUrl}}/users/labour",
-        "description": "Required: name, address, age (≥18), gender. Optional phone/email and document URLs."
+        "description": "Required: name, address, age (≥18), gender. Optional: phone, email, document URLs. `panBackUrl` is optional (omit or set URL). For multipart file uploads use fields `aadhaarFront`, `aadhaarBack`, `panFront`; optional file fields `panBack` / `panBackUrl`."
       }
     },
     {
