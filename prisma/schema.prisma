@@ -48,18 +48,35 @@ model Auth {
 }
 
 model labours {
-  id          String        @id @default(cuid())
-  name        String
-  phone       String?
-  email       String?
-  skills      String[]
-  experience  String?
-  status      Status        @default(ACTIVE)
-  addedbyId   String
-  addedBy     User          @relation(fields: [addedbyId], references: [id])
-  createdAt   DateTime      @default(now())
-  task        Tasks[]       @relation("assignedUserTask")
-  TeamPeoples TeamPeoples[]
+  id       String @id @default(cuid())
+  name     String
+  phone    String?
+  email    String?
+  /// Step 1 — basic
+  address  String?
+  age      Int?
+  gender   String?
+  skills   String[]
+  experience String?
+  /// Step 2 — documents (URLs after upload to storage)
+  aadhaarNumber   String?
+  aadhaarFrontUrl String?
+  aadhaarBackUrl  String?
+  panNumber       String?
+  panFrontUrl     String?
+  panBackUrl      String?
+  /// Step 3 — shift rates (subject to admin approval in product)
+  rateDayShift       Float @default(0)
+  rateEveningShift   Float @default(0)
+  rateNightShift     Float @default(0)
+  rateLateNightShift Float @default(0)
+  verificationStatus LabourVerificationStatus @default(APPROVED)
+  status               Status                   @default(ACTIVE)
+  addedbyId            String
+  addedBy              User                     @relation(fields: [addedbyId], references: [id])
+  createdAt            DateTime                 @default(now())
+  task                 Tasks[]                  @relation("assignedUserTask")
+  TeamPeoples          TeamPeoples[]
 }
 
 model Projects {
@@ -67,6 +84,7 @@ model Projects {
   createdById      String
   createdBy        User              @relation("UserCreatedProjects", fields: [createdById], references: [id])
   name             String
+  clientName       String            @default("")
   budget           String
   location         String
   projectId        String            @unique
@@ -221,8 +239,10 @@ model ProjectFiles {
 }
 
 model Vendor {
-  id             String          @id @default(cuid())
+  id             String                 @id @default(cuid())
   name           String
+  vendorType     VendorType             @default(MATERIAL_SUPPLIER)
+  approvalStatus VendorApprovalStatus   @default(APPROVED)
   contactPerson  String?
   phone          String?
   email          String?
@@ -233,6 +253,14 @@ model Vendor {
   zipCode        String?
   gstNumber      String?
   panNumber      String?
+  bankName          String?
+  accountHolderName String?
+  accountNumber     String?
+  ifscCode          String?
+  gstCertificateUrl     String?
+  cancelledChequeUrl    String?
+  agreementQuotationUrl String?
+  panCardUrl            String?
   status         VendorStatus    @default(ACTIVE)
   rating         Float?
   notes          String?
@@ -326,6 +354,12 @@ enum TaskStatus {
   ONHOLD
 }
 
+enum LabourVerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum Status {
   ACTIVE
   INACTIVE
@@ -404,6 +438,20 @@ model BudgetExpense {
   spentBy        User        @relation("BudgetExpenses", fields: [spentById], references: [id])
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
+}
+
+enum VendorType {
+  MATERIAL_SUPPLIER
+  LABOR_CONTRACTOR
+  SERVICE_PROVIDER
+  EQUIPMENT_RENTAL
+  TRANSPORTER
+}
+
+enum VendorApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum VendorStatus {

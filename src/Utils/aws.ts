@@ -8,6 +8,16 @@ const s3 = new AWS.S3({
   region: process.env.AWS_REGION!,
 });
 
+/** True when env has all values required for `uploadToS3`. */
+export function isAwsS3Configured(): boolean {
+  return Boolean(
+    process.env.AWS_ACCESS_KEY_ID &&
+      process.env.AWS_SECRET_ACCESS_KEY &&
+      process.env.AWS_REGION &&
+      process.env.AWS_BUCKET_NAME
+  );
+}
+
 export const uploadToS3 = async (file: Express.Multer.File, folder = 'uploads'): Promise<string> => {
   // Generate unique file key
   const fileKey = `${folder}/${uuidv4()}${path.extname(file.originalname)}`;

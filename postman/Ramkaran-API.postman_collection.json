@@ -1,0 +1,117 @@
+{
+  "info": {
+    "name": "Ramkaran API — Projects, Vendors, Labours",
+    "description": "Import this file into Postman. Set `baseUrl` (default `http://localhost:8000/v1/api`). Run **Auth — Login** first; it saves `token` for other requests.\n\n**Permissions:** `POST /projects` needs `create_projects`. `GET /projects/all` needs `view_projects`. Other routes require a valid JWT only.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8000/v1/api" },
+    { "key": "token", "value": "" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "Auth — Login",
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"login\": \"your-email@example.com\",\n  \"password\": \"your-password\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/login",
+        "description": "Returns `{ data: { token } }`. Test script stores token in collection variable `token`."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "try {",
+              "  var j = pm.response.json();",
+              "  var t = j.data && j.data.token ? j.data.token : (j.token || null);",
+              "  if (t) { pm.collectionVariables.set('token', t); pm.test('Token saved', function () { pm.expect(t).to.be.a('string'); }); }",
+              "} catch (e) { console.log(e); }"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Projects — Create",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Sample Site Work\",\n  \"description\": \"Foundation and structure\",\n  \"clientName\": \"Acme Builders\",\n  \"startDate\": \"2026-04-01T00:00:00.000Z\",\n  \"endDate\": \"2026-12-31T23:59:59.999Z\",\n  \"budget\": \"5000000\",\n  \"location\": \"Mumbai\"\n}"
+        },
+        "url": "{{baseUrl}}/projects",
+        "description": "Requires permission `create_projects`. Omit `managerId` to use the logged-in user as project manager. To assign another user, add `\"managerId\": \"<valid User id>\"`."
+      }
+    },
+    {
+      "name": "Projects — Get mine",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/projects",
+        "description": "Lists projects created by or managed by the current user (query `projectType`: `managed` optional)."
+      }
+    },
+    {
+      "name": "Projects — Get all",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/projects/all",
+        "description": "Requires permission `view_projects`."
+      }
+    },
+    {
+      "name": "Vendors — Create",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Test Materials Pvt Ltd\",\n  \"vendorType\": \"MATERIAL_SUPPLIER\",\n  \"contactPerson\": \"R. Sharma\",\n  \"phone\": \"9876543210\",\n  \"email\": \"vendor@example.com\",\n  \"address\": \"Plot 12, Industrial Area\",\n  \"city\": \"Pune\",\n  \"state\": \"Maharashtra\",\n  \"country\": \"India\",\n  \"zipCode\": \"411001\",\n  \"gstNumber\": \"\",\n  \"panNumber\": \"\",\n  \"bankName\": \"\",\n  \"accountHolderName\": \"\",\n  \"accountNumber\": \"\",\n  \"ifscCode\": \"\",\n  \"gstCertificateUrl\": \"\",\n  \"cancelledChequeUrl\": \"\",\n  \"agreementQuotationUrl\": \"\",\n  \"notes\": \"\"\n}"
+        },
+        "url": "{{baseUrl}}/vendors",
+        "description": "Non-admin users get `approvalStatus: PENDING`. Admin JWT creates as APPROVED."
+      }
+    },
+    {
+      "name": "Vendors — Get all",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/vendors",
+        "description": "Optional query: `?status=ACTIVE&search=acme&approvalStatus=PENDING`"
+      }
+    },
+    {
+      "name": "Users — Add labour",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Ram Kumar\",\n  \"address\": \"Village Road, Sector 4\",\n  \"age\": 28,\n  \"gender\": \"Male\",\n  \"phone\": \"9123456789\",\n  \"email\": \"\",\n  \"skills\": [\"masonry\", \"concrete\"],\n  \"experience\": \"5 years\",\n  \"aadhaarNumber\": \"123456789012\",\n  \"aadhaarFrontUrl\": \"\",\n  \"aadhaarBackUrl\": \"\",\n  \"panNumber\": \"ABCDE1234F\",\n  \"panFrontUrl\": \"\",\n  \"rateDayShift\": 800,\n  \"rateEveningShift\": 900,\n  \"rateNightShift\": 1000,\n  \"rateLateNightShift\": 1100,\n  \"status\": \"ACTIVE\"\n}"
+        },
+        "url": "{{baseUrl}}/users/labour",
+        "description": "Required: name, address, age (≥18), gender. Optional phone/email and document URLs."
+      }
+    },
+    {
+      "name": "Users — Get labours",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/users/list/labours",
+        "description": "Returns all labours with `addedBy` summary."
+      }
+    }
+  ]
+}

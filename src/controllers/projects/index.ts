@@ -11,10 +11,32 @@ export const createProject = async (req: AuthRequest, res: Response) => {
       startDate,
       endDate,
       managerId,
-      teamId,
+      clientName,
       budget,
       location,
     } = req.body;
+
+    const raw =
+      typeof managerId === 'string' ? managerId.trim() : '';
+    const looksLikePlaceholder =
+      !raw ||
+      /^REPLACE_/i.test(raw) ||
+      raw.toLowerCase().includes('manager_user_id');
+
+    const resolvedManagerId = looksLikePlaceholder
+      ? (req.userId as string)
+      : raw;
+
+    const managerUser = await prisma.user.findUnique({
+      where: { id: resolvedManagerId },
+    });
+    if (!managerUser) {
+      return error(
+        res,
+        'Invalid managerId: no user exists with this id. Omit managerId to use yourself as manager.',
+        400
+      );
+    }
 
     const projectId = await generateProjectId(name);
 
@@ -28,8 +50,8 @@ export const createProject = async (req: AuthRequest, res: Response) => {
         budget,
         location,
         endDate,
-        managerId,
-        teamId,
+        managerId: managerUser.id,
+        clientName: clientName ?? '',
       },
     });
 

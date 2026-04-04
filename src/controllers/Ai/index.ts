@@ -102,7 +102,16 @@ export const uploadBoq = async (req: AuthRequest, res: Response) => {
       },
     });
 
-    return success(res, 'BOQ uploaded and tasks created successfully');
+    return success(res, 'BOQ uploaded and tasks created successfully', {
+      project: {
+        id: project.id,
+        name: project.name,
+        clientName: project.clientName,
+        projectId: project.projectId,
+      },
+      boqId: boq.id,
+      tasksCreated: createdTasks.length,
+    });
   } catch (err) {
     console.log('Error uploading BOQ:', err);
     return error(res, 'Failed to upload BOQ', 500);

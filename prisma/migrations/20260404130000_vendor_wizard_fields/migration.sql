@@ -1,0 +1,12 @@
+-- CreateEnum
+CREATE TYPE "VendorType" AS ENUM ('MATERIAL_SUPPLIER', 'LABOR_CONTRACTOR', 'SERVICE_PROVIDER', 'EQUIPMENT_RENTAL', 'TRANSPORTER');
+
+-- AlterTable
+ALTER TABLE "Vendor" ADD COLUMN "vendorType" "VendorType" NOT NULL DEFAULT 'MATERIAL_SUPPLIER';
+ALTER TABLE "Vendor" ADD COLUMN "bankName" TEXT;
+ALTER TABLE "Vendor" ADD COLUMN "accountHolderName" TEXT;
+ALTER TABLE "Vendor" ADD COLUMN "accountNumber" TEXT;
+ALTER TABLE "Vendor" ADD COLUMN "ifscCode" TEXT;
+ALTER TABLE "Vendor" ADD COLUMN "gstCertificateUrl" TEXT;
+ALTER TABLE "Vendor" ADD COLUMN "cancelledChequeUrl" TEXT;
+ALTER TABLE "Vendor" ADD COLUMN "agreementQuotationUrl" TEXT;

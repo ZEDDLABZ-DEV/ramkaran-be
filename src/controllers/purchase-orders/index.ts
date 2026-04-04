@@ -1,5 +1,6 @@
 import { AuthRequest } from '@/middleware/Auth';
 import { created, error, prisma, success } from '@/Utils';
+import { isVendorApprovedForPO } from '@/Utils/roles';
 import { Response } from 'express';
 import logger from '@/config/logger';
 
@@ -50,8 +51,14 @@ export const createPurchaseOrder = async (req: AuthRequest, res: Response) => {
         return error(res, 'Vendor not found', 404);
       }
 
-      if (vendor.status !== 'ACTIVE') {
-        return error(res, 'Vendor is not active', 400);
+      if (!isVendorApprovedForPO(vendor)) {
+        return error(
+          res,
+          vendor.approvalStatus !== 'APPROVED'
+            ? 'Vendor is pending admin approval'
+            : 'Vendor is not active',
+          400
+        );
       }
     }
 
@@ -295,8 +302,14 @@ export const updatePurchaseOrder = async (req: AuthRequest, res: Response) => {
         return error(res, 'Vendor not found', 404);
       }
 
-      if (vendor.status !== 'ACTIVE') {
-        return error(res, 'Vendor is not active', 400);
+      if (!isVendorApprovedForPO(vendor)) {
+        return error(
+          res,
+          vendor.approvalStatus !== 'APPROVED'
+            ? 'Vendor is pending admin approval'
+            : 'Vendor is not active',
+          400
+        );
       }
     }
 
