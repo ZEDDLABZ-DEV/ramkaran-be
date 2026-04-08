@@ -65,25 +65,30 @@ export const createProject = async (req: AuthRequest, res: Response) => {
 export const getMyProjects = async (req: AuthRequest, res: Response) => {
   try {
     const { projectType } = req.query;
+    const userId = req.userId as string;
 
-    let where: any;
+    const type =
+      typeof projectType === 'string' ? projectType.toLowerCase() : '';
 
-    if (projectType === 'managed') {
-      where = {
-        managedId: req.userId as any,
-      };
-    } else {
-      where = {
-        createdById: req.userId as any,
-      };
-    }
+    // Supervisor on a project is the assigned manager (`managerId`).
+    const asSupervisor =
+      type === 'managed' ||
+      type === 'supervisor' ||
+      type === 'supervised';
 
-    const projs = await prisma.projects.findMany(where);
+    const where = asSupervisor
+      ? { managerId: userId }
+      : { createdById: userId };
 
-    return success(200, 'My Projects Fetched', projs);
+    const projs = await prisma.projects.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return success(res, 'My Projects Fetched', projs);
   } catch (err) {
     console.log(err);
-    return error(res, 'Failed to create project', 400);
+    return error(res, 'Failed to fetch projects', 400);
   }
 };
 
