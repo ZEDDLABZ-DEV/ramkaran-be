@@ -5,6 +5,15 @@ export function isAdminRole(role?: string): boolean {
   return r === 'admin' || r === 'super_admin';
 }
 
+export function isAccountantRole(role?: string): boolean {
+  return role?.toLowerCase() === 'accountant';
+}
+
+/** Books module: admins and accountants can add & list client payments and project expenses. */
+export function canRecordBooksEntries(role?: string): boolean {
+  return isAdminRole(role) || isAccountantRole(role);
+}
+
 /** Vendors usable on purchase orders: active and admin-approved. */
 export function isVendorApprovedForPO(vendor: {
   status: string;

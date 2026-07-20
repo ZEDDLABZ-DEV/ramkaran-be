@@ -1,6 +1,6 @@
 import { AuthRequest } from '@/middleware/Auth';
 import { created, error, prisma, success } from '@/Utils';
-import { isAwsS3Configured, uploadToS3 } from '@/Utils/aws';
+import { isAwsS3Configured, uploadToS3, getSignedViewUrl } from '@/Utils/aws';
 import { isAdminRole } from '@/Utils/roles';
 import { Response } from 'express';
 import logger from '@/config/logger';
@@ -20,6 +20,25 @@ function hasVendorUploadFiles(files: VendorFiles | undefined): boolean {
 }
 
 const VENDOR_DOCUMENT_UPLOAD_FAILED = 'VENDOR_DOCUMENT_UPLOAD_FAILED';
+
+// Replace stored S3 document URLs with signed URLs (valid 1h) so they can be
+// viewed even though the bucket blocks public access.
+const withSignedVendorDocs = <
+  T extends {
+    gstCertificateUrl?: string | null;
+    cancelledChequeUrl?: string | null;
+    agreementQuotationUrl?: string | null;
+    panCardUrl?: string | null;
+  }
+>(
+  vendor: T
+): T => ({
+  ...vendor,
+  gstCertificateUrl: vendor.gstCertificateUrl ? getSignedViewUrl(vendor.gstCertificateUrl) : vendor.gstCertificateUrl,
+  cancelledChequeUrl: vendor.cancelledChequeUrl ? getSignedViewUrl(vendor.cancelledChequeUrl) : vendor.cancelledChequeUrl,
+  agreementQuotationUrl: vendor.agreementQuotationUrl ? getSignedViewUrl(vendor.agreementQuotationUrl) : vendor.agreementQuotationUrl,
+  panCardUrl: vendor.panCardUrl ? getSignedViewUrl(vendor.panCardUrl) : vendor.panCardUrl,
+});
 
 async function resolveVendorDocumentUrls(
   files: VendorFiles | undefined,
@@ -60,7 +79,10 @@ async function resolveVendorDocumentUrls(
         return null;
       }
       if (typeof raw === 'string' && raw.trim()) {
-        return raw.trim();
+        // Clients may echo back a signed URL from a previous response —
+        // strip the signature query params so the stored URL never expires.
+        const url = raw.trim();
+        return url.includes('.amazonaws.com/') ? url.split('?')[0] : url;
       }
       return null;
     }
@@ -81,28 +103,78 @@ async function resolveVendorDocumentUrls(
   };
 }
 
-/** Mirrors Prisma `VendorType` enum */
-const VENDOR_TYPE_VALUES = [
-  'MATERIAL_SUPPLIER',
-  'LABOR_CONTRACTOR',
-  'SERVICE_PROVIDER',
-  'EQUIPMENT_RENTAL',
-  'TRANSPORTER',
-] as const;
-
-type VendorTypeValue = (typeof VENDOR_TYPE_VALUES)[number];
-
-function resolveVendorType(raw: unknown): VendorTypeValue | null {
-  if (raw === undefined || raw === null || raw === '') {
+/**
+ * Vendor types are admin-managed rows in the `VendorType` table.
+ * Resolves the raw input to the canonical stored name (case-insensitive),
+ * or null when it doesn't match any active type.
+ */
+async function resolveVendorType(raw: unknown): Promise<string | null> {
+  if (raw === undefined || raw === null || raw === '' || typeof raw !== 'string') {
     return null;
   }
-  if (typeof raw !== 'string') {
-    return null;
-  }
-  return (VENDOR_TYPE_VALUES as readonly string[]).includes(raw)
-    ? (raw as VendorTypeValue)
-    : null;
+  const type = await prisma.vendorType.findFirst({
+    where: {
+      name: { equals: raw.trim(), mode: 'insensitive' },
+      status: 'ACTIVE',
+    },
+  });
+  return type ? type.name : null;
 }
+
+/** Admin only: create a vendor type for the vendor form dropdown. */
+export const createVendorType = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!isAdminRole(req.role)) {
+      return error(res, 'Only administrators can create vendor types', 403);
+    }
+
+    const { name, description } = req.body as {
+      name?: string;
+      description?: string;
+    };
+
+    if (!name || typeof name !== 'string' || !name.trim()) {
+      return error(res, 'Vendor type name is required', 400);
+    }
+
+    const trimmedName = name.trim();
+
+    const existing = await prisma.vendorType.findFirst({
+      where: { name: { equals: trimmedName, mode: 'insensitive' } },
+    });
+    if (existing) {
+      return error(res, 'Vendor type with this name already exists', 400);
+    }
+
+    const vendorType = await prisma.vendorType.create({
+      data: {
+        name: trimmedName,
+        description: description?.trim() || null,
+        createdById: req.userId ?? null,
+      },
+    });
+
+    return created(res, 'Vendor type created successfully', vendorType);
+  } catch (err) {
+    logger.error(err);
+    return error(res, 'Failed to create vendor type', 500);
+  }
+};
+
+/** Get all active vendor types (for the vendor form dropdown). */
+export const getVendorTypes = async (_req: AuthRequest, res: Response) => {
+  try {
+    const vendorTypes = await prisma.vendorType.findMany({
+      where: { status: 'ACTIVE' },
+      orderBy: { name: 'asc' },
+    });
+
+    return success(res, 'Vendor types fetched successfully', vendorTypes);
+  } catch (err) {
+    logger.error(err);
+    return error(res, 'Failed to fetch vendor types', 500);
+  }
+};
 
 /**
  * Create vendor — `multipart/form-data` with text fields + optional documents (PDF or common images).
@@ -150,7 +222,7 @@ export const createVendor = async (req: AuthRequest, res: Response) => {
 
     const docs = await resolveVendorDocumentUrls(files, body, 'create');
 
-    const resolvedType = resolveVendorType(vendorType);
+    const resolvedType = await resolveVendorType(vendorType);
     if (vendorType !== undefined && vendorType !== null && vendorType !== '' && resolvedType === null) {
       return error(res, 'Invalid vendor type', 400);
     }
@@ -207,7 +279,7 @@ export const createVendor = async (req: AuthRequest, res: Response) => {
       approvedByAdmin
         ? 'Vendor created successfully'
         : 'Vendor submitted for admin approval',
-      vendor
+      withSignedVendorDocs(vendor)
     );
   } catch (err) {
     if (err instanceof Error && err.message === VENDOR_DOCUMENT_UPLOAD_FAILED) {
@@ -264,7 +336,7 @@ export const getAllVendors = async (req: AuthRequest, res: Response) => {
       },
     });
 
-    return success(res, 'Vendors fetched successfully', vendors);
+    return success(res, 'Vendors fetched successfully', vendors.map(withSignedVendorDocs));
   } catch (err) {
     logger.error(err);
     return error(res, 'Failed to fetch vendors', 500);
@@ -314,7 +386,7 @@ export const getVendorById = async (req: AuthRequest, res: Response) => {
       return error(res, 'Vendor not found', 404);
     }
 
-    return success(res, 'Vendor fetched successfully', vendor);
+    return success(res, 'Vendor fetched successfully', withSignedVendorDocs(vendor));
   } catch (err) {
     logger.error(err);
     return error(res, 'Failed to fetch vendor', 500);
@@ -420,7 +492,7 @@ export const updateVendor = async (req: AuthRequest, res: Response) => {
 
     if (name !== undefined) updateData.name = name;
     if (vendorType !== undefined && vendorType !== null && vendorType !== '') {
-      const resolved = resolveVendorType(vendorType);
+      const resolved = await resolveVendorType(vendorType);
       if (resolved === null) {
         return error(res, 'Invalid vendor type', 400);
       }
@@ -461,7 +533,7 @@ export const updateVendor = async (req: AuthRequest, res: Response) => {
       },
     });
 
-    return success(res, 'Vendor updated successfully', updatedVendor);
+    return success(res, 'Vendor updated successfully', withSignedVendorDocs(updatedVendor));
   } catch (err) {
     if (err instanceof Error && err.message === VENDOR_DOCUMENT_UPLOAD_FAILED) {
       return error(
@@ -511,7 +583,7 @@ export const updateVendorStatus = async (req: AuthRequest, res: Response) => {
       },
     });
 
-    return success(res, 'Vendor status updated successfully', updatedVendor);
+    return success(res, 'Vendor status updated successfully', withSignedVendorDocs(updatedVendor));
   } catch (err) {
     logger.error(err);
     return error(res, 'Failed to update vendor status', 500);
@@ -714,7 +786,7 @@ export const setVendorApproval = async (req: AuthRequest, res: Response) => {
       approvalStatus === 'APPROVED'
         ? 'Vendor approved successfully'
         : 'Vendor rejected',
-      vendor
+      withSignedVendorDocs(vendor)
     );
   } catch (err) {
     logger.error(err);

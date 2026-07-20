@@ -9,6 +9,8 @@ import {
   getVendorStats,
   getActiveVendors,
   setVendorApproval,
+  createVendorType,
+  getVendorTypes,
 } from '@/controllers/vendors';
 import { vendorDocumentsUpload } from '@/middleware/vendorDocumentsUpload';
 
@@ -33,6 +35,10 @@ function runVendorDocumentsUpload(req: any, res: any, next: any) {
 
 // Get active vendors (for dropdowns)
 router.get('/active', getActiveVendors);
+
+// Vendor types (admin creates; everyone can fetch for the dropdown)
+router.post('/types', createVendorType);
+router.get('/types', getVendorTypes);
 
 // Create vendor (multipart: PDF/images gstCertificate, cancelledCheque, agreementQuotation, panCard + form fields)
 router.post('/', ensureRequestBody, runVendorDocumentsUpload, createVendor);

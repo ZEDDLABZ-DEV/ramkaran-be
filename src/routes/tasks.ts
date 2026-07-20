@@ -7,6 +7,8 @@ import {
   getMyTasks,
   getTasksCreatedByMe,
   getTasksByProjectId,
+  createTaskProgressReport,
+  getTaskProgressReports,
 } from '@/controllers/tasks';
 import { Router } from 'express';
 import { upload } from '@/Utils';
@@ -33,6 +35,12 @@ taskRouter.put('/:id', updateTask);
 
 // Delete task
 taskRouter.delete('/:id', deleteTask);
+
+// Add a daily progress report to a task (multipart — up to 10 images)
+taskRouter.post('/:id/progress-reports', upload.array('images', 10), createTaskProgressReport);
+
+// Get all progress reports of a task
+taskRouter.get('/:id/progress-reports', getTaskProgressReports);
 
 // Get tasks by project id
 taskRouter.get('/project/:projectId', getTasksByProjectId);

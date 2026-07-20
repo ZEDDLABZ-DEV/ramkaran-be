@@ -1,9 +1,17 @@
-import 'module-alias/register';
+// Map the `@` alias to `dist` only when running the compiled build.
+// In dev (ts-node) tsconfig-paths already maps `@` to `src`; registering
+// module-alias there would silently serve stale compiled code from `dist`.
+if (__filename.endsWith('.js')) {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  require('module-alias/register');
+}
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
+import swaggerUi from "swagger-ui-express";
 import { router } from "@/routes";
 import { authMiddleware } from "./middleware/Auth";
+import { swaggerSpec } from "./swagger";
 dotenv.config();
 
 const app = express();
@@ -24,6 +32,22 @@ app.use(cors({
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// API documentation (public, mounted before auth so it's always reachable)
+app.get("/api-docs.json", (_, res) => {
+  res.setHeader("Content-Type", "application/json");
+  res.status(200).send(swaggerSpec);
+});
+
+app.use(
+  "/api-docs",
+  swaggerUi.serve,
+  swaggerUi.setup(swaggerSpec, {
+    explorer: true,
+    customSiteTitle: "Ramkaran API Docs",
+    swaggerOptions: { persistAuthorization: true },
+  })
+);
+
 // Routes
 
 app.use(
@@ -38,6 +62,7 @@ app.use(
       { url: '/v1/api/auth/logout', methods: ['POST'] },
       { url: '/v1/api/ai', methods: ['POST'] },
       { url: '/v1/api/roles-permissions/roles', methods: ['GET'] },
+      { url: '/api-docs', methods: ['GET'] }
     ]
   })
 )

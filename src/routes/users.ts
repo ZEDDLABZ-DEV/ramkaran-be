@@ -1,4 +1,4 @@
-import { addLabour, getAllManagers, getLabours, getUserById, getUsers, updateLabour, updateUser } from "@/controllers/users";
+import { addLabour, getAllManagers, getLabours, getUserById, getUsers, setLabourApproval, updateLabour, updateUser } from "@/controllers/users";
 import { labourDocumentsUpload } from "@/middleware/labourDocumentsUpload";
 import { Router } from "express";
 
@@ -25,6 +25,8 @@ userRouter.get("/:id", getUserById);
 userRouter.put('/:id', updateUser);
 userRouter.post('/labour', ensureRequestBody, runLabourDocumentsUpload, addLabour);
 userRouter.put('/labour/:id', ensureRequestBody, runLabourDocumentsUpload, updateLabour);
+// Admin: approve or reject pending labour (body: { verificationStatus: "APPROVED" | "REJECTED" })
+userRouter.patch('/labour/:id/approval', setLabourApproval);
 userRouter.get('/list/labours', getLabours);
 userRouter.get('/list/managers', getAllManagers);
 

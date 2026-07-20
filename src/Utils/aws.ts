@@ -36,6 +36,27 @@ export const uploadToS3 = async (file: Express.Multer.File, folder = 'uploads'):
   return `https://${process.env.AWS_BUCKET_NAME}.s3.${process.env.AWS_REGION}.amazonaws.com/${fileKey}`;
 };
 
+// Generate a signed URL for viewing a file inline (e.g. images) — the bucket
+// blocks public access, so raw S3 URLs return 403 without a signature.
+// URLs that don't point to our bucket are returned unchanged.
+export const getSignedViewUrl = (fileUrl: string, expiresIn = 3600): string => {
+  const bucketName = process.env.AWS_BUCKET_NAME!;
+  const region = process.env.AWS_REGION!;
+  const baseUrl = `https://${bucketName}.s3.${region}.amazonaws.com/`;
+
+  if (!fileUrl.startsWith(baseUrl)) {
+    return fileUrl;
+  }
+
+  const key = fileUrl.replace(baseUrl, '');
+
+  return s3.getSignedUrl('getObject', {
+    Bucket: bucketName,
+    Key: key,
+    Expires: expiresIn,
+  });
+};
+
 // Generate a signed URL for downloading files from S3
 export const getSignedDownloadUrl = (fileUrl: string, fileName: string, expiresIn = 3600): string => {
   // Extract the key from the full S3 URL

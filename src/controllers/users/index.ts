@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { prisma, success, created, error } from '@/Utils';
-import { isAwsS3Configured, uploadToS3 } from '@/Utils/aws';
+import { isAwsS3Configured, uploadToS3, getSignedViewUrl } from '@/Utils/aws';
+import { isAdminRole } from '@/Utils/roles';
 import { AuthRequest } from '@/middleware/Auth';
 import logger from '@/config/logger';
 
@@ -24,6 +25,25 @@ function hasLabourUploadFiles(files: LabourFiles | undefined): boolean {
 }
 
 const LABOUR_DOCUMENT_UPLOAD_FAILED = 'LABOUR_DOCUMENT_UPLOAD_FAILED';
+
+// Replace stored S3 document URLs with signed URLs (valid 1h) so they can be
+// viewed even though the bucket blocks public access.
+const withSignedLabourDocs = <
+  T extends {
+    aadhaarFrontUrl: string | null;
+    aadhaarBackUrl: string | null;
+    panFrontUrl: string | null;
+    panBackUrl: string | null;
+  }
+>(
+  labour: T
+): T => ({
+  ...labour,
+  aadhaarFrontUrl: labour.aadhaarFrontUrl ? getSignedViewUrl(labour.aadhaarFrontUrl) : null,
+  aadhaarBackUrl: labour.aadhaarBackUrl ? getSignedViewUrl(labour.aadhaarBackUrl) : null,
+  panFrontUrl: labour.panFrontUrl ? getSignedViewUrl(labour.panFrontUrl) : null,
+  panBackUrl: labour.panBackUrl ? getSignedViewUrl(labour.panBackUrl) : null,
+});
 
 function parseSkillsRaw(raw: unknown): string[] {
   if (raw === undefined || raw === null || raw === '') return [];
@@ -96,7 +116,10 @@ async function resolveLabourDocumentUrls(
         return null;
       }
       if (typeof raw === 'string' && raw.trim()) {
-        return raw.trim();
+        // Clients may echo back a signed URL from a previous response —
+        // strip the signature query params so the stored URL never expires.
+        const url = raw.trim();
+        return url.includes('.amazonaws.com/') ? url.split('?')[0] : url;
       }
       return null;
     }
@@ -249,6 +272,9 @@ export const addLabour = async (req: AuthRequest, res: Response) => {
     const skillList = parseSkillsFromBody(body);
     const labourStatus = parseLabourStatus(statusRaw) ?? 'ACTIVE';
 
+    // Admin-added labours are auto-approved; others need admin approval.
+    const verificationStatus = isAdminRole(req.role) ? 'APPROVED' : 'PENDING';
+
     const str = (v: unknown) =>
       v === undefined || v === null || v === '' ? '' : String(v).trim();
 
@@ -275,12 +301,12 @@ export const addLabour = async (req: AuthRequest, res: Response) => {
         rateEveningShift: parseNonNegativeRate(rateEveningShift),
         rateNightShift: parseNonNegativeRate(rateNightShift),
         rateLateNightShift: parseNonNegativeRate(rateLateNightShift),
-        verificationStatus: 'PENDING',
+        verificationStatus,
         status: labourStatus,
         addedbyId: req.userId as string,
       },
     });
-    return created(res, 'Labour added successfully', labour);
+    return created(res, 'Labour added successfully', withSignedLabourDocs(labour));
   } catch (err) {
     if (err instanceof Error && err.message === LABOUR_DOCUMENT_UPLOAD_FAILED) {
       return error(
@@ -309,7 +335,7 @@ export const getLabours = async (req: AuthRequest, res: Response) => {
         createdAt: 'desc',
       }
     });
-    return success(res, 'Labours fetched successfully', labours);
+    return success(res, 'Labours fetched successfully', labours.map(withSignedLabourDocs));
   } catch (err) {
     logger.error(err);
     return error(res, 'Failed to fetch labours');
@@ -441,7 +467,7 @@ export const updateLabour = async (req: AuthRequest, res: Response) => {
         },
       },
     });
-    return success(res, 'Labour updated successfully', labour);
+    return success(res, 'Labour updated successfully', withSignedLabourDocs(labour));
   } catch (err) {
     if (err instanceof Error && err.message === LABOUR_DOCUMENT_UPLOAD_FAILED) {
       return error(
@@ -452,6 +478,53 @@ export const updateLabour = async (req: AuthRequest, res: Response) => {
     }
     logger.error(err);
     return error(res, 'Failed to update labour');
+  }
+};
+
+/** Admin only: approve or reject a labour submitted by non-admin users. */
+export const setLabourApproval = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!isAdminRole(req.role)) {
+      return error(res, 'Only administrators can approve or reject labours', 403);
+    }
+
+    const { id } = req.params;
+    const { verificationStatus } = req.body as { verificationStatus?: string };
+
+    if (!verificationStatus || !['APPROVED', 'REJECTED'].includes(verificationStatus)) {
+      return error(res, 'verificationStatus must be APPROVED or REJECTED', 400);
+    }
+
+    const existing = await prisma.labours.findUnique({
+      where: { id: id as string },
+    });
+    if (!existing) {
+      return error(res, 'Labour not found', 404);
+    }
+
+    const labour = await prisma.labours.update({
+      where: { id: id as string },
+      data: {
+        verificationStatus: verificationStatus as 'APPROVED' | 'REJECTED',
+        status: verificationStatus === 'APPROVED' ? 'ACTIVE' : 'INACTIVE',
+      },
+      include: {
+        addedBy: {
+          select: { id: true, name: true },
+        },
+      },
+    });
+
+    return success(
+      res,
+      verificationStatus === 'APPROVED'
+        ? 'Labour approved successfully'
+        : 'Labour rejected',
+      withSignedLabourDocs(labour)
+    );
+  } catch (err) {
+    logger.error(err);
+    return error(res, 'Failed to update labour approval');
   }
 };
 

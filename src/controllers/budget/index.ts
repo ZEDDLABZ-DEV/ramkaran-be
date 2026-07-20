@@ -6,10 +6,10 @@ import logger from '@/config/logger';
 // Admin: Assign daily budget to a supervisor
 export const assignBudget = async (req: AuthRequest, res: Response) => {
   try {
-    const { supervisorId, date, amount, description } = req.body;
+    const { supervisorId, projectId, date, amount, description } = req.body;
 
-    if (!supervisorId || !date || !amount) {
-      return error(res, 'supervisorId, date, and amount are required', 400);
+    if (!supervisorId || !projectId || !date || !amount) {
+      return error(res, 'supervisorId, projectId, date, and amount are required', 400);
     }
 
     // Check if supervisor exists
@@ -18,11 +18,18 @@ export const assignBudget = async (req: AuthRequest, res: Response) => {
     });
     if (!supervisor) return error(res, 'Supervisor not found', 404);
 
-    // Create or update the daily budget (upsert by supervisor+date)
+    // Check if project exists
+    const project = await prisma.projects.findUnique({
+      where: { id: projectId },
+    });
+    if (!project) return error(res, 'Project not found', 404);
+
+    // Create or update the daily budget (upsert by supervisor+project+date)
     const budget = await prisma.dailyBudget.upsert({
       where: {
-        supervisorId_date: {
+        supervisorId_projectId_date: {
           supervisorId,
+          projectId,
           date: new Date(date),
         },
       },
@@ -33,6 +40,7 @@ export const assignBudget = async (req: AuthRequest, res: Response) => {
       },
       create: {
         supervisorId,
+        projectId,
         date: new Date(date),
         amount,
         description,
@@ -40,6 +48,7 @@ export const assignBudget = async (req: AuthRequest, res: Response) => {
       },
       include: {
         supervisor: { select: { id: true, name: true, email: true } },
+        project: { select: { id: true, name: true } },
       },
     });
 
@@ -53,10 +62,11 @@ export const assignBudget = async (req: AuthRequest, res: Response) => {
 // Admin: Get all budgets with expenses (with optional filters)
 export const getAllBudgets = async (req: AuthRequest, res: Response) => {
   try {
-    const { supervisorId, startDate, endDate } = req.query;
+    const { supervisorId, projectId, startDate, endDate } = req.query;
 
     const where: any = {};
     if (supervisorId) where.supervisorId = supervisorId;
+    if (projectId) where.projectId = projectId;
     if (startDate || endDate) {
       where.date = {};
       if (startDate) where.date.gte = new Date(startDate as string);
@@ -68,6 +78,7 @@ export const getAllBudgets = async (req: AuthRequest, res: Response) => {
       include: {
         supervisor: { select: { id: true, name: true, email: true } },
         assignedBy: { select: { id: true, name: true } },
+        project: { select: { id: true, name: true } },
         expenses: {
           include: {
             spentBy: { select: { id: true, name: true } },
@@ -98,9 +109,10 @@ export const getAllBudgets = async (req: AuthRequest, res: Response) => {
 // Supervisor: Get my budgets
 export const getMyBudgets = async (req: AuthRequest, res: Response) => {
   try {
-    const { startDate, endDate } = req.query;
+    const { projectId, startDate, endDate } = req.query;
 
     const where: any = { supervisorId: req.userId };
+    if (projectId) where.projectId = projectId;
     if (startDate || endDate) {
       where.date = {};
       if (startDate) where.date.gte = new Date(startDate as string);
@@ -111,6 +123,7 @@ export const getMyBudgets = async (req: AuthRequest, res: Response) => {
       where,
       include: {
         assignedBy: { select: { id: true, name: true } },
+        project: { select: { id: true, name: true } },
         expenses: {
           include: {
             spentBy: { select: { id: true, name: true } },
@@ -194,6 +207,9 @@ export const deleteExpense = async (req: AuthRequest, res: Response) => {
     });
 
     if (!expense) return error(res, 'Expense not found', 404);
+    if (expense.labourAdvanceId) {
+      return error(res, 'This expense funds a labour advance. Delete the advance instead.', 422);
+    }
     if (expense.spentById !== req.userId) {
       return error(res, 'You can only delete your own expenses', 403);
     }
@@ -226,10 +242,11 @@ export const deleteBudget = async (req: AuthRequest, res: Response) => {
 // Admin: Get budget summary/stats
 export const getBudgetSummary = async (req: AuthRequest, res: Response) => {
   try {
-    const { supervisorId, startDate, endDate } = req.query;
+    const { supervisorId, projectId, startDate, endDate } = req.query;
 
     const where: any = {};
     if (supervisorId) where.supervisorId = supervisorId;
+    if (projectId) where.projectId = projectId;
     if (startDate || endDate) {
       where.date = {};
       if (startDate) where.date.gte = new Date(startDate as string);

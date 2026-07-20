@@ -161,6 +161,90 @@ export const removeTeamMember = async (req: AuthRequest, res: Response) => {
   }
 }
 
+export const assignLabourToProject = async (req: AuthRequest, res: Response) => {
+  try {
+    const { projectId, labourIds } = req.body;
+
+    if (!projectId) return error(res, 'Project ID is required', 400);
+    if (!Array.isArray(labourIds) || labourIds.length === 0)
+      return error(res, 'labourIds must be a non-empty array', 400);
+
+    const project = await prisma.projects.findUnique({
+      where: { id: projectId },
+    });
+    if (!project) return error(res, 'Project not found', 404);
+
+    const assigned = await prisma.projectLabours.createMany({
+      data: labourIds.map((labourId: string) => ({ projectId, labourId })),
+      skipDuplicates: true,
+    });
+
+    return success(
+      res,
+      `${assigned.count} labour(s) assigned to project`,
+      assigned
+    );
+  } catch (err) {
+    console.log(err);
+    return error(res, 'Failed to assign labour to project', 400);
+  }
+};
+
+export const updateProjectLabours = async (req: AuthRequest, res: Response) => {
+  try {
+    const { projectId, labourIds } = req.body;
+
+    if (!projectId) return error(res, 'Project ID is required', 400);
+    if (!Array.isArray(labourIds))
+      return error(res, 'labourIds must be an array', 400);
+
+    const project = await prisma.projects.findUnique({
+      where: { id: projectId },
+    });
+    if (!project) return error(res, 'Project not found', 404);
+
+    const [removed, added] = await prisma.$transaction([
+      prisma.projectLabours.deleteMany({
+        where: { projectId, labourId: { notIn: labourIds } },
+      }),
+      prisma.projectLabours.createMany({
+        data: labourIds.map((labourId: string) => ({ projectId, labourId })),
+        skipDuplicates: true,
+      }),
+    ]);
+
+    return success(res, 'Project labours updated', {
+      added: added.count,
+      removed: removed.count,
+      total: labourIds.length,
+    });
+  } catch (err) {
+    console.log(err);
+    return error(res, 'Failed to update project labours', 400);
+  }
+};
+
+export const getProjectLabours = async (req: AuthRequest, res: Response) => {
+  try {
+    const { projectId } = req.params;
+    if (!projectId) return error(res, 'Project ID is required', 400);
+
+    const assignments = await prisma.projectLabours.findMany({
+      where: { projectId: projectId as string },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        labour: true,
+      },
+    });
+
+    const labours = assignments.map((assignment: any) => assignment.labour);
+    return success(res, 'Project labours fetched', labours);
+  } catch (err) {
+    console.log(err);
+    return error(res, 'Failed to fetch project labours', 400);
+  }
+};
+
 export const unassignProject = async (req: AuthRequest, res: Response) => {
   try {
     const { projectId } = req.body;

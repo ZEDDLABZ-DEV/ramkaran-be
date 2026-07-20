@@ -13,6 +13,7 @@ export const createProject = async (req: AuthRequest, res: Response) => {
       managerId,
       clientName,
       budget,
+      contractValue,
       location,
     } = req.body;
 
@@ -48,6 +49,10 @@ export const createProject = async (req: AuthRequest, res: Response) => {
         startDate,
         projectId,
         budget,
+        contractValue:
+          contractValue !== undefined && contractValue !== null
+            ? Number(contractValue)
+            : null,
         location,
         endDate,
         managerId: managerUser.id,
@@ -153,6 +158,9 @@ export const getAllProjects = async (req: AuthRequest, res: Response) => {
 export const updateProject = async (req: AuthRequest, res: Response) => {
   try {
     const data = req.body;
+    if (data.contractValue !== undefined && data.contractValue !== null) {
+      data.contractValue = Number(data.contractValue);
+    }
 
     await prisma.projects.update({
       where: {

@@ -30,9 +30,14 @@ model User {
   TeamLead        Teams[]    @relation("TeamLead")
   role            Role?      @relation(fields: [roleId], references: [id])
   roleId          String?
+  assignedTasks   Tasks[]    @relation("assignedUserTask")
   supervisorBudgets  DailyBudget[]   @relation("SupervisorBudgets")
   assignedBudgets    DailyBudget[]   @relation("AssignedBudgets")
   budgetExpenses     BudgetExpense[] @relation("BudgetExpenses")
+  fundAllocations    FundAllocation[] @relation("SupervisorFundAllocations")
+  siteExpenses       SiteExpense[]    @relation("SupervisorSiteExpenses")
+  markedAttendances  LabourAttendance[] @relation("AttendanceMarkedBy")
+  givenAdvances      LabourAdvance[]    @relation("AdvanceGivenBy")
 }
 
 model Auth {
@@ -75,8 +80,10 @@ model labours {
   addedbyId            String
   addedBy              User                     @relation(fields: [addedbyId], references: [id])
   createdAt            DateTime                 @default(now())
-  task                 Tasks[]                  @relation("assignedUserTask")
   TeamPeoples          TeamPeoples[]
+  ProjectLabours       ProjectLabours[]
+  attendances          LabourAttendance[]
+  advances             LabourAdvance[]
 }
 
 model Projects {
@@ -86,6 +93,7 @@ model Projects {
   name             String
   clientName       String            @default("")
   budget           String
+  contractValue    Float?
   location         String
   projectId        String            @unique
   teamId           String?           @unique
@@ -102,6 +110,79 @@ model Projects {
   materialRequests MaterialRequest[]
   boqs             BOQ[]
   files            ProjectFiles[]
+  fundAllocations  FundAllocation[]
+  clientPayments   ClientPayment[]
+  siteExpenses     SiteExpense[]
+  dailyBudgets     DailyBudget[]
+  projectExpenses  ProjectExpense[]
+  projectLabours   ProjectLabours[]
+  labourAttendances LabourAttendance[]
+  labourAdvances    LabourAdvance[]
+}
+
+/// Daily attendance for a labour on a project. One record per labour per
+/// project per date; PRESENT records carry the shifts worked (+ optional
+/// overtime hours), ABSENT records carry a free-text reason.
+model LabourAttendance {
+  id            String           @id @default(cuid())
+  projectId     String
+  project       Projects         @relation(fields: [projectId], references: [id])
+  labourId      String
+  labour        labours          @relation(fields: [labourId], references: [id])
+  date          DateTime         @db.Date
+  status        AttendanceStatus
+  shifts        ShiftType[]
+  overtimeHours Float            @default(0)
+  absentReason  String?
+  markedById    String
+  markedBy      User             @relation("AttendanceMarkedBy", fields: [markedById], references: [id])
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@unique([projectId, labourId, date])
+  @@index([projectId, date])
+  @@index([labourId])
+}
+
+/// Advance payment given to a labour against a project; deducted from that
+/// project's salary calculation. The cash is sourced from the giver's daily
+/// budgets (today's first, then older remainders — possibly split across
+/// several BudgetExpenses), otherwise from an open fund allocation
+/// (SiteExpense). Deleting the advance cascades to its funding expenses.
+model LabourAdvance {
+  id             String            @id @default(cuid())
+  projectId      String
+  project        Projects          @relation(fields: [projectId], references: [id])
+  labourId       String
+  labour         labours           @relation(fields: [labourId], references: [id])
+  amount         Float
+  date           DateTime          @default(now())
+  notes          String?
+  givenById      String
+  givenBy        User              @relation("AdvanceGivenBy", fields: [givenById], references: [id])
+  fundedFrom     AdvanceFundSource
+  budgetExpenses BudgetExpense[]
+  siteExpenses   SiteExpense[]
+  createdAt      DateTime          @default(now())
+
+  @@index([projectId, labourId])
+}
+
+enum AdvanceFundSource {
+  DAILY_BUDGET
+  FUND_ALLOCATION
+}
+
+/// Direct assignment of labour to a project (independent of teams).
+model ProjectLabours {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Projects @relation(fields: [projectId], references: [id])
+  labourId  String
+  labour    labours  @relation(fields: [labourId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([projectId, labourId])
 }
 
 model Teams {
@@ -131,7 +212,7 @@ model Tasks {
   name         String
   description  String
   assignedToId String?
-  assignedTo   labours?   @relation("assignedUserTask", fields: [assignedToId], references: [id])
+  assignedTo   User?      @relation("assignedUserTask", fields: [assignedToId], references: [id])
   dueDate      DateTime
   priority     Preiority  @default(LOW)
   taskProgress Int        @default(0)
@@ -141,8 +222,27 @@ model Tasks {
   attachments  String[]
   createdById  String
   subTasks     SubTasks[]
+  progressReports TaskProgressReport[]
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
+}
+
+/// Daily progress report filed against a task (Daily Progress screen).
+model TaskProgressReport {
+  id           String   @id @default(cuid())
+  taskId       String
+  task         Tasks    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  date         DateTime
+  description  String
+  hoursWorked  Float
+  issues       String?
+  images       String[]
+  reportedById String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([taskId])
+  @@index([date])
 }
 
 model SubTasks {
@@ -238,10 +338,21 @@ model ProjectFiles {
   updatedAt    DateTime @updatedAt
 }
 
+/// Admin-managed vendor type catalogue. `Vendor.vendorType` stores the `name`.
+model VendorType {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  status      Status   @default(ACTIVE)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
 model Vendor {
   id             String                 @id @default(cuid())
   name           String
-  vendorType     VendorType             @default(MATERIAL_SUPPLIER)
+  vendorType     String                 @default("MATERIAL_SUPPLIER")
   approvalStatus VendorApprovalStatus   @default(APPROVED)
   contactPerson  String?
   phone          String?
@@ -354,6 +465,18 @@ enum TaskStatus {
   ONHOLD
 }
 
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+}
+
+enum ShiftType {
+  DAY
+  EVENING
+  NIGHT
+  LATE_NIGHT
+}
+
 enum LabourVerificationStatus {
   PENDING
   APPROVED
@@ -416,6 +539,8 @@ model DailyBudget {
   date           DateTime
   amount         Float
   description    String?
+  projectId      String
+  project        Projects        @relation(fields: [projectId], references: [id])
   supervisorId   String
   supervisor     User            @relation("SupervisorBudgets", fields: [supervisorId], references: [id])
   assignedById   String
@@ -424,7 +549,8 @@ model DailyBudget {
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 
-  @@unique([supervisorId, date])
+  @@unique([supervisorId, projectId, date])
+  @@index([projectId])
 }
 
 model BudgetExpense {
@@ -436,16 +562,99 @@ model BudgetExpense {
   category       String?
   spentById      String
   spentBy        User        @relation("BudgetExpenses", fields: [spentById], references: [id])
+  labourAdvanceId String?
+  labourAdvance   LabourAdvance? @relation(fields: [labourAdvanceId], references: [id], onDelete: Cascade)
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
+
+  @@index([labourAdvanceId])
 }
 
-enum VendorType {
-  MATERIAL_SUPPLIER
-  LABOR_CONTRACTOR
-  SERVICE_PROVIDER
-  EQUIPMENT_RENTAL
-  TRANSPORTER
+/// Books module — cash allocated by admin to a supervisor for a project.
+/// spentAmount / remainingAmount / status are derived at query time, never stored.
+model FundAllocation {
+  id           String        @id @default(cuid())
+  projectId    String
+  project      Projects      @relation(fields: [projectId], references: [id])
+  supervisorId String
+  supervisor   User          @relation("SupervisorFundAllocations", fields: [supervisorId], references: [id])
+  date         DateTime
+  amount       Float
+  purpose      String
+  notes        String?
+  createdById  String
+  expenses     SiteExpense[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([projectId])
+  @@index([supervisorId])
+}
+
+/// Books module — money received from the client for a project.
+model ClientPayment {
+  id              String            @id @default(cuid())
+  projectId       String
+  project         Projects          @relation(fields: [projectId], references: [id])
+  date            DateTime
+  type            ClientPaymentType
+  amount          Float
+  referenceNumber String?
+  notes           String?
+  createdById     String
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([projectId])
+}
+
+/// Books module — supervisor daily site expense, optionally linked to a fund allocation.
+model SiteExpense {
+  id               String          @id @default(cuid())
+  projectId        String
+  project          Projects        @relation(fields: [projectId], references: [id])
+  supervisorId     String
+  supervisor       User            @relation("SupervisorSiteExpenses", fields: [supervisorId], references: [id])
+  fundAllocationId String?
+  fundAllocation   FundAllocation? @relation(fields: [fundAllocationId], references: [id])
+  date             DateTime
+  category         String
+  amount           Float
+  description      String?
+  labourAdvanceId  String?
+  labourAdvance    LabourAdvance?  @relation(fields: [labourAdvanceId], references: [id], onDelete: Cascade)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@index([projectId])
+  @@index([fundAllocationId])
+  @@index([supervisorId])
+  @@index([labourAdvanceId])
+}
+
+/// Books module — direct admin expense against a project, paid from company funds.
+/// Independent of supervisor fund allocations / daily budgets; never reduces an
+/// allocation's remaining balance.
+model ProjectExpense {
+  id            String   @id @default(cuid())
+  projectId     String
+  project       Projects @relation(fields: [projectId], references: [id])
+  date          DateTime
+  amount        Float
+  notes         String
+  createdById   String
+  createdByName String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([projectId])
+  @@map("project_expenses")
+}
+
+enum ClientPaymentType {
+  ADVANCE
+  RUNNING_BILL
+  FINAL_BILL
 }
 
 enum VendorApprovalStatus {

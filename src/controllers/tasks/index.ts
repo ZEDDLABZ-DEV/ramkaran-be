@@ -2,21 +2,26 @@ import { AuthRequest } from '@/middleware/Auth';
 import { created, error, prisma, success } from '@/Utils';
 import { Response } from 'express';
 import logger from '@/config/logger';
-import { uploadToS3 } from '@/Utils/aws';
+import { uploadToS3, getSignedViewUrl } from '@/Utils/aws';
+
+// Replace stored S3 URLs with signed URLs (valid 1h) so images can be viewed
+// even though the bucket blocks public access.
+const withSignedImages = <T extends { images: string[] }>(report: T): T => ({
+  ...report,
+  images: report.images.map((url) => getSignedViewUrl(url)),
+});
 
 // Create a new task
 export const createTask = async (req: AuthRequest, res: Response) => {
   try {
 
     
-    // Extract fields from req.body (form-data sends fields as strings)
+    // Only the fields available on the app's Create Task form are accepted.
     const name = req.body.name;
     const description = req.body.description;
-    const assignedToId = req.body.assignedToId;
+    const assignedToId = req.body.assignedToId; // supervisor
     const dueDate = req.body.dueDate;
     const priority = req.body.priority;
-    const taskProgress = req.body.taskProgress ? parseInt(req.body.taskProgress) : undefined;
-    const status = req.body.status;
     const projectId = req.body.projectId;
 
     // Validate required fields
@@ -33,23 +38,17 @@ export const createTask = async (req: AuthRequest, res: Response) => {
       return error(res, 'Project not found', 404);
     }
 
-
-
+    // `status` (NOTSTARTED) and `taskProgress` (0) always use their schema
+    // defaults on creation — they are not part of the create form.
     const taskData: any = {
       name,
       description,
       assignedToId,
       dueDate: new Date(dueDate),
       priority: priority || 'LOW',
-      status: status || 'NOTSTARTED',
       createdById: req.userId as string,
       projectId,
     };
-
-    // Only include taskProgress if explicitly provided
-    if (taskProgress !== undefined) {
-      taskData.taskProgress = taskProgress;
-    }
 
     const task = await prisma.tasks.create({
       data: taskData,
@@ -318,6 +317,91 @@ export const getTasksCreatedByMe = async (req: AuthRequest, res: Response) => {
   } catch (err: any) {
     logger.error(err);
     return error(res, 'Failed to fetch tasks created by me', 400);
+  }
+};
+
+// Add a daily progress report to a task (Daily Progress screen)
+export const createTaskProgressReport = async (req: AuthRequest, res: Response) => {
+  try {
+    const { id } = req.params; // task id
+    const { date, description, hours, issues } = req.body;
+    const files = (req.files as Express.Multer.File[]) || [];
+
+    if (!date || !description || hours === undefined || hours === null || hours === '') {
+      return error(res, 'Missing required fields: date, description, hours', 400);
+    }
+
+    const parsedDate = new Date(date);
+    if (isNaN(parsedDate.getTime())) {
+      return error(res, 'Invalid date', 400);
+    }
+
+    const hoursWorked = Number(hours);
+    if (isNaN(hoursWorked) || hoursWorked <= 0 || hoursWorked > 24) {
+      return error(res, 'Hours must be a number between 0 and 24', 400);
+    }
+
+    const task = await prisma.tasks.findUnique({
+      where: { id: id as string },
+      select: { id: true },
+    });
+
+    if (!task) {
+      return error(res, 'Task not found', 404);
+    }
+
+    // Upload images (optional, multiple) to S3
+    const images: string[] = [];
+    for (const file of files) {
+      if (!file.mimetype.startsWith('image/')) {
+        return error(res, 'Only image files are allowed', 400);
+      }
+      const url = await uploadToS3(file, 'task_progress');
+      images.push(url);
+    }
+
+    const report = await prisma.taskProgressReport.create({
+      data: {
+        taskId: id as string,
+        date: parsedDate,
+        description,
+        hoursWorked,
+        issues: issues || null,
+        images,
+        reportedById: req.userId as string,
+      },
+    });
+
+    return created(res, 'Progress report added successfully', withSignedImages(report));
+  } catch (err: any) {
+    logger.error(err);
+    return error(res, 'Failed to add progress report', 400);
+  }
+};
+
+// Get all progress reports of a task (newest first)
+export const getTaskProgressReports = async (req: AuthRequest, res: Response) => {
+  try {
+    const { id } = req.params; // task id
+
+    const task = await prisma.tasks.findUnique({
+      where: { id: id as string },
+      select: { id: true },
+    });
+
+    if (!task) {
+      return error(res, 'Task not found', 404);
+    }
+
+    const reports = await prisma.taskProgressReport.findMany({
+      where: { taskId: id as string },
+      orderBy: { date: 'desc' },
+    });
+
+    return success(res, 'Progress reports fetched successfully', reports.map(withSignedImages));
+  } catch (err: any) {
+    logger.error(err);
+    return error(res, 'Failed to fetch progress reports', 400);
   }
 };
 
