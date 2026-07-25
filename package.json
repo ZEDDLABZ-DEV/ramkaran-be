@@ -8,7 +8,8 @@
   },
   "scripts": {
     "dev": "nodemon",
-    "build": "rimraf dist && tsc",
+    "postinstall": "prisma generate",
+    "build": "rimraf dist && prisma generate && tsc",
     "watch": "tsc -w",
     "start": "node -r tsconfig-paths/register dist/server.js",
     "swagger:generate": "ts-node -r tsconfig-paths/register src/swagger/generate.ts",
