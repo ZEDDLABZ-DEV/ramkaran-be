@@ -1,5 +1,6 @@
 import { AuthRequest } from '@/middleware/Auth';
 import { created, error, prisma, success } from '@/Utils';
+import { isAdminRole } from '@/Utils/roles';
 import { Response } from 'express';
 
 // Create a new material request
@@ -246,6 +247,11 @@ export const updateMaterialRequestStatus = async (
 
     if (!validStatuses.includes(status)) {
       return error(res, 'Invalid status', 400);
+    }
+
+    // Approving/rejecting a material request is an Admin-only decision
+    if ((status === 'APPROVED' || status === 'REJECTED') && !isAdminRole(req.role)) {
+      return error(res, 'Only an Admin can approve or reject a material request', 403);
     }
 
     const updatedRequest = await prisma.materialRequest.update({

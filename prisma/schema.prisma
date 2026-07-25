@@ -118,6 +118,7 @@ model Projects {
   projectLabours   ProjectLabours[]
   labourAttendances LabourAttendance[]
   labourAdvances    LabourAdvance[]
+  stockMovements    StockMovement[]
 }
 
 /// Daily attendance for a labour on a project. One record per labour per
@@ -349,6 +350,19 @@ model VendorType {
   updatedAt   DateTime @updatedAt
 }
 
+/// Admin-managed unit of measurement catalogue (e.g. Bags, Tons, Kg). Fetched
+/// by the admin panel / mobile app when creating Material Requests, Purchase
+/// Orders, and GRNs; `unit` fields on those items remain free-text so this is
+/// a suggestion list, not an enforced foreign key.
+model Unit {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  status      Status   @default(ACTIVE)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
 model Vendor {
   id             String                 @id @default(cuid())
   name           String
@@ -391,7 +405,7 @@ model PurchaseOrder {
   vendorContact     String?
   vendorEmail       String?
   vendorAddress     String?
-  status            PurchaseOrderStatus @default(DRAFT)
+  status            PurchaseOrderStatus @default(APPROVED)
   totalAmount       Float               @default(0)
   notes             String?
   expectedDelivery  DateTime?
@@ -444,6 +458,45 @@ model GRNItem {
   remarks             String?
   createdAt           DateTime          @default(now())
   updatedAt           DateTime          @updatedAt
+}
+
+/// Master list of distinct materials tracked in inventory. Items are
+/// matched/created by name (case-insensitive) from GRN receipts, so existing
+/// Material Request / PO / GRN item payloads (free-text itemName) need no
+/// changes.
+model InventoryItem {
+  id             String          @id @default(cuid())
+  name           String          @unique
+  unit           String?
+  stockMovements StockMovement[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+enum StockMovementType {
+  IN // goods physically received (from a GRN)
+  OUT // material issued/used on a project
+}
+
+/// Stock ledger entry. Current stock for an item+project is always derived
+/// by summing IN minus OUT movements — never stored as a mutable counter.
+model StockMovement {
+  id              String            @id @default(cuid())
+  inventoryItemId String
+  inventoryItem   InventoryItem     @relation(fields: [inventoryItemId], references: [id])
+  projectId       String
+  project         Projects          @relation(fields: [projectId], references: [id])
+  type            StockMovementType
+  quantity        Float
+  unit            String?
+  referenceType   String // "GRN" | "MATERIAL_ISSUE"
+  referenceId     String? // e.g. the GRN id that produced this movement
+  notes           String?
+  createdById     String?
+  createdAt       DateTime          @default(now())
+
+  @@index([projectId, inventoryItemId])
+  @@index([referenceType, referenceId])
 }
 
 enum LoginMethod {
@@ -518,8 +571,6 @@ enum BOQStatus {
 }
 
 enum PurchaseOrderStatus {
-  DRAFT
-  PENDING
   APPROVED
   SENT
   PARTIALLY_RECEIVED

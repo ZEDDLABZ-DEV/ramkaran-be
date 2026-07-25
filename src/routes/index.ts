@@ -15,6 +15,8 @@ import vendorRouter from "./vendors";
 import { budgetRouter } from "./budget";
 import { booksRouter } from "./books";
 import { labourAttendanceRouter } from "./labour-attendance";
+import { inventoryRouter } from "./inventory";
+import unitRouter from "./units";
 
 export const router = Router();
 
@@ -34,3 +36,5 @@ router.use("/vendors", vendorRouter);
 router.use("/budget", budgetRouter);
 router.use("/books", booksRouter);
 router.use("/labour-attendance", labourAttendanceRouter);
+router.use("/inventory", inventoryRouter);
+router.use("/units", unitRouter);

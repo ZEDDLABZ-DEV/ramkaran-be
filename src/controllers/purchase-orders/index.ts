@@ -1,6 +1,6 @@
 import { AuthRequest } from '@/middleware/Auth';
 import { created, error, prisma, success } from '@/Utils';
-import { isVendorApprovedForPO } from '@/Utils/roles';
+import { isAdminRole, isVendorApprovedForPO } from '@/Utils/roles';
 import { Response } from 'express';
 import logger from '@/config/logger';
 
@@ -30,6 +30,10 @@ const generatePONumber = async (): Promise<string> => {
 // Create purchase order from material request
 export const createPurchaseOrder = async (req: AuthRequest, res: Response) => {
   try {
+    if (!isAdminRole(req.role)) {
+      return error(res, 'Insufficient Permissions', 403);
+    }
+
     const { materialRequestId, vendorId, vendorName, vendorContact, vendorEmail, vendorAddress, notes, expectedDelivery, items } = req.body;
 
     if (!materialRequestId) {
@@ -276,6 +280,10 @@ export const getPurchaseOrdersByMaterialRequest = async (req: AuthRequest, res: 
 // Update purchase order
 export const updatePurchaseOrder = async (req: AuthRequest, res: Response) => {
   try {
+    if (!isAdminRole(req.role)) {
+      return error(res, 'Insufficient Permissions', 403);
+    }
+
     const { id } = req.params;
     const { vendorId, vendorName, vendorContact, vendorEmail, vendorAddress, notes, expectedDelivery, status } = req.body;
 
@@ -287,8 +295,8 @@ export const updatePurchaseOrder = async (req: AuthRequest, res: Response) => {
       return error(res, 'Purchase order not found', 404);
     }
 
-    // Only allow updates if status is DRAFT or PENDING
-    if (!['DRAFT', 'PENDING'].includes(existingPO.status)) {
+    // Only allow updates while the PO hasn't been sent to the vendor yet
+    if (existingPO.status !== 'APPROVED') {
       return error(res, 'Cannot update purchase order in current status', 400);
     }
 
@@ -363,6 +371,10 @@ export const updatePurchaseOrder = async (req: AuthRequest, res: Response) => {
 // Update purchase order status
 export const updatePurchaseOrderStatus = async (req: AuthRequest, res: Response) => {
   try {
+    if (!isAdminRole(req.role)) {
+      return error(res, 'Insufficient Permissions', 403);
+    }
+
     const { id } = req.params;
     const { status } = req.body;
 
@@ -370,7 +382,7 @@ export const updatePurchaseOrderStatus = async (req: AuthRequest, res: Response)
       return error(res, 'Status is required', 400);
     }
 
-    const validStatuses = ['DRAFT', 'PENDING', 'APPROVED', 'SENT', 'PARTIALLY_RECEIVED', 'RECEIVED', 'CANCELLED'];
+    const validStatuses = ['APPROVED', 'SENT', 'PARTIALLY_RECEIVED', 'RECEIVED', 'CANCELLED'];
 
     if (!validStatuses.includes(status)) {
       return error(res, 'Invalid status', 400);
@@ -411,6 +423,10 @@ export const updatePurchaseOrderStatus = async (req: AuthRequest, res: Response)
 // Delete purchase order
 export const deletePurchaseOrder = async (req: AuthRequest, res: Response) => {
   try {
+    if (!isAdminRole(req.role)) {
+      return error(res, 'Insufficient Permissions', 403);
+    }
+
     const { id } = req.params;
 
     const existingPO = await prisma.purchaseOrder.findUnique({
@@ -421,9 +437,9 @@ export const deletePurchaseOrder = async (req: AuthRequest, res: Response) => {
       return error(res, 'Purchase order not found', 404);
     }
 
-    // Only allow deletion if status is DRAFT
-    if (existingPO.status !== 'DRAFT') {
-      return error(res, 'Only draft purchase orders can be deleted', 400);
+    // Only allow deletion before the PO has been sent to the vendor
+    if (existingPO.status !== 'APPROVED') {
+      return error(res, 'Only purchase orders that have not been sent yet can be deleted', 400);
     }
 
     await prisma.purchaseOrder.delete({
@@ -440,6 +456,10 @@ export const deletePurchaseOrder = async (req: AuthRequest, res: Response) => {
 // Add item to purchase order
 export const addItemToPurchaseOrder = async (req: AuthRequest, res: Response) => {
   try {
+    if (!isAdminRole(req.role)) {
+      return error(res, 'Insufficient Permissions', 403);
+    }
+
     const { id } = req.params;
     const { itemName, description, quantity, unit, unitPrice } = req.body;
 
@@ -455,7 +475,7 @@ export const addItemToPurchaseOrder = async (req: AuthRequest, res: Response) =>
       return error(res, 'Purchase order not found', 404);
     }
 
-    if (!['DRAFT', 'PENDING'].includes(existingPO.status)) {
+    if (existingPO.status !== 'APPROVED') {
       return error(res, 'Cannot add items to purchase order in current status', 400);
     }
 
@@ -491,6 +511,10 @@ export const addItemToPurchaseOrder = async (req: AuthRequest, res: Response) =>
 // Update purchase order item
 export const updatePurchaseOrderItem = async (req: AuthRequest, res: Response) => {
   try {
+    if (!isAdminRole(req.role)) {
+      return error(res, 'Insufficient Permissions', 403);
+    }
+
     const { itemId } = req.params;
     const { itemName, description, quantity, unit, unitPrice } = req.body;
 
@@ -503,7 +527,7 @@ export const updatePurchaseOrderItem = async (req: AuthRequest, res: Response) =
       return error(res, 'Item not found', 404);
     }
 
-    if (!['DRAFT', 'PENDING'].includes(existingItem.purchaseOrder.status)) {
+    if (existingItem.purchaseOrder.status !== 'APPROVED') {
       return error(res, 'Cannot update items in purchase order with current status', 400);
     }
 
@@ -551,6 +575,10 @@ export const updatePurchaseOrderItem = async (req: AuthRequest, res: Response) =
 // Delete purchase order item
 export const deletePurchaseOrderItem = async (req: AuthRequest, res: Response) => {
   try {
+    if (!isAdminRole(req.role)) {
+      return error(res, 'Insufficient Permissions', 403);
+    }
+
     const { itemId } = req.params;
 
     const existingItem = await prisma.purchaseOrderItem.findUnique({
@@ -562,7 +590,7 @@ export const deletePurchaseOrderItem = async (req: AuthRequest, res: Response) =
       return error(res, 'Item not found', 404);
     }
 
-    if (!['DRAFT', 'PENDING'].includes(existingItem.purchaseOrder.status)) {
+    if (existingItem.purchaseOrder.status !== 'APPROVED') {
       return error(res, 'Cannot delete items from purchase order with current status', 400);
     }
 

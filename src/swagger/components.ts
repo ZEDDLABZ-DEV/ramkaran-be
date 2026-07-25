@@ -85,9 +85,10 @@ export const components = {
     },
     PurchaseOrderStatus: {
       type: 'string',
+      description:
+        'POs are created directly as APPROVED (Admin both drafts and approves in one step). ' +
+        'No DRAFT/PENDING review stage exists.',
       enum: [
-        'DRAFT',
-        'PENDING',
         'APPROVED',
         'SENT',
         'PARTIALLY_RECEIVED',
@@ -121,6 +122,17 @@ export const components = {
     VendorApprovalStatus: {
       type: 'string',
       enum: ['PENDING', 'APPROVED', 'REJECTED'],
+    },
+    Unit: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        name: { type: 'string', example: 'Bags' },
+        status: { $ref: '#/components/schemas/Status' },
+        createdById: { type: 'string', nullable: true },
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
     },
     VendorStatus: { type: 'string', enum: ['ACTIVE', 'INACTIVE', 'BLOCKED'] },
     ClientPaymentType: {
@@ -563,6 +575,85 @@ export const components = {
         spentById: { type: 'string' },
         createdAt: timestamp,
         updatedAt: timestamp,
+      },
+    },
+    StockMovementType: {
+      type: 'string',
+      enum: ['IN', 'OUT'],
+    },
+    InventoryItem: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        name: { type: 'string', example: 'Cement OPC 53' },
+        unit: { type: 'string', nullable: true, example: 'bag' },
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+    },
+    StockMovement: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        inventoryItemId: { type: 'string' },
+        projectId: { type: 'string' },
+        type: { $ref: '#/components/schemas/StockMovementType' },
+        quantity: { type: 'number', format: 'float', example: 45 },
+        unit: { type: 'string', nullable: true, example: 'bag' },
+        referenceType: { type: 'string', example: 'GRN' },
+        referenceId: { type: 'string', nullable: true },
+        notes: { type: 'string', nullable: true },
+        createdById: { type: 'string', nullable: true },
+        createdAt: timestamp,
+      },
+    },
+    ProjectStock: {
+      type: 'object',
+      properties: {
+        project: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            name: { type: 'string' },
+            projectId: { type: 'string' },
+          },
+        },
+        stock: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              inventoryItemId: { type: 'string' },
+              name: { type: 'string', example: 'Cement OPC 53' },
+              unit: { type: 'string', nullable: true, example: 'bag' },
+              currentStock: { type: 'number', format: 'float', example: 15 },
+            },
+          },
+        },
+      },
+    },
+    MaterialStock: {
+      type: 'object',
+      properties: {
+        inventoryItem: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            name: { type: 'string', example: 'Cement OPC 53' },
+            unit: { type: 'string', nullable: true, example: 'bag' },
+          },
+        },
+        stock: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              projectId: { type: 'string' },
+              projectName: { type: 'string' },
+              currentStock: { type: 'number', format: 'float', example: 15 },
+            },
+          },
+        },
       },
     },
     DailyBudget: {

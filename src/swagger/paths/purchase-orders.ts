@@ -5,8 +5,10 @@
  *     tags: [Purchase Orders]
  *     summary: Create a purchase order
  *     description: >-
- *       Creates a PO from a material request. Provide either `vendorId` (an approved, active vendor)
- *       or free-text vendor details. If `items` are omitted, items are derived from the material request.
+ *       Creates a PO from a material request. Admin-only. The PO is created directly in `APPROVED`
+ *       status — there is no DRAFT/PENDING review stage, since only Admin drafts and approves POs.
+ *       Provide either `vendorId` (an approved, active vendor) or free-text vendor details.
+ *       If `items` are omitted, items are derived from the material request.
  *     requestBody:
  *       required: true
  *       content:
@@ -122,7 +124,7 @@
  *   put:
  *     tags: [Purchase Orders]
  *     summary: Update a purchase order
- *     description: Only POs in `DRAFT` or `PENDING` status can be updated.
+ *     description: Only POs still in `APPROVED` status (not yet sent to the vendor) can be updated.
  *     parameters:
  *       - $ref: '#/components/parameters/IdPath'
  *     requestBody:
@@ -157,7 +159,7 @@
  *   delete:
  *     tags: [Purchase Orders]
  *     summary: Delete a purchase order
- *     description: Only `DRAFT` purchase orders can be deleted.
+ *     description: Only purchase orders still in `APPROVED` status (not yet sent to the vendor) can be deleted.
  *     parameters:
  *       - $ref: '#/components/parameters/IdPath'
  *     responses:
@@ -204,7 +206,7 @@
  *   post:
  *     tags: [Purchase Orders]
  *     summary: Add an item to a purchase order
- *     description: Only allowed while the PO is in `DRAFT` or `PENDING` status.
+ *     description: Only allowed while the PO is still in `APPROVED` status (not yet sent to the vendor).
  *     parameters:
  *       - $ref: '#/components/parameters/IdPath'
  *     requestBody:
@@ -239,7 +241,7 @@
  *   put:
  *     tags: [Purchase Orders]
  *     summary: Update a purchase order item
- *     description: Only allowed while the parent PO is in `DRAFT` or `PENDING` status.
+ *     description: Only allowed while the parent PO is still in `APPROVED` status (not yet sent to the vendor).
  *     parameters:
  *       - name: itemId
  *         in: path
@@ -274,7 +276,7 @@
  *   delete:
  *     tags: [Purchase Orders]
  *     summary: Delete a purchase order item
- *     description: Only allowed while the parent PO is in `DRAFT` or `PENDING` status.
+ *     description: Only allowed while the parent PO is still in `APPROVED` status (not yet sent to the vendor).
  *     parameters:
  *       - name: itemId
  *         in: path

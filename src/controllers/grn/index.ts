@@ -1,7 +1,68 @@
 import { AuthRequest } from '@/middleware/Auth';
 import { created, error, prisma, success } from '@/Utils';
+import { isAccountantRole, isAdminRole } from '@/Utils/roles';
 import { Response } from 'express';
 import logger from '@/config/logger';
+
+/** GRN creation/mutation is handled by Accountants, with Admin oversight. */
+const canManageGRN = (role?: string): boolean => isAdminRole(role) || isAccountantRole(role);
+
+/** Find an inventory item by case-insensitive name match, creating it if it doesn't exist yet. */
+const findOrCreateInventoryItem = async (name: string, unit?: string | null) => {
+  const trimmedName = name.trim();
+  const existing = await prisma.inventoryItem.findFirst({
+    where: { name: { equals: trimmedName, mode: 'insensitive' } },
+  });
+  if (existing) return existing;
+
+  return prisma.inventoryItem.create({
+    data: { name: trimmedName, unit: unit || null },
+  });
+};
+
+type ReceivedItem = { purchaseOrderItemId: string; receivedQuantity: number };
+type PoItemLookup = { itemName: string; unit: string };
+
+/**
+ * Stock IN trigger: for every item actually received (good quantity only —
+ * damaged quantity never becomes stock), find/create the matching inventory
+ * item and write a StockMovement for the GRN's project.
+ */
+const recordGrnStockMovements = async (
+  grnId: string,
+  projectId: string,
+  createdById: string | undefined,
+  receivedItems: ReceivedItem[],
+  poItemsById: Map<string, PoItemLookup>
+) => {
+  for (const item of receivedItems) {
+    if (item.receivedQuantity <= 0) continue;
+    const poItem = poItemsById.get(item.purchaseOrderItemId);
+    if (!poItem) continue;
+
+    const inventoryItem = await findOrCreateInventoryItem(poItem.itemName, poItem.unit);
+
+    await prisma.stockMovement.create({
+      data: {
+        inventoryItemId: inventoryItem.id,
+        projectId,
+        type: 'IN',
+        quantity: item.receivedQuantity,
+        unit: poItem.unit,
+        referenceType: 'GRN',
+        referenceId: grnId,
+        createdById: createdById || null,
+      },
+    });
+  }
+};
+
+/** Removes all stock movements tied to a GRN (used on reject/delete/re-save). */
+const reverseGrnStockMovements = async (grnId: string) => {
+  await prisma.stockMovement.deleteMany({
+    where: { referenceType: 'GRN', referenceId: grnId },
+  });
+};
 
 // Generate unique GRN number
 const generateGRNNumber = async (): Promise<string> => {
@@ -29,6 +90,10 @@ const generateGRNNumber = async (): Promise<string> => {
 // Create GRN from Purchase Order
 export const createGRN = async (req: AuthRequest, res: Response) => {
   try {
+    if (!canManageGRN(req.role)) {
+      return error(res, 'Insufficient Permissions', 403);
+    }
+
     const { purchaseOrderId, receivedBy, receivedDate, remarks, items } = req.body;
 
     if (!purchaseOrderId || !receivedBy) {
@@ -168,6 +233,18 @@ export const createGRN = async (req: AuthRequest, res: Response) => {
         data: { status: 'PARTIALLY_RECEIVED' },
       });
     }
+
+    // Stock IN: record inventory movements for the good quantities received
+    const poItemsById = new Map<string, PoItemLookup>(
+      purchaseOrder.items.map((i) => [i.id, { itemName: i.itemName, unit: i.unit }])
+    );
+    await recordGrnStockMovements(
+      grn.id,
+      purchaseOrder.materialRequest.projectId,
+      req.userId,
+      grnItems,
+      poItemsById
+    );
 
     return created(res, 'GRN created successfully', grn);
   } catch (err: any) {
@@ -346,6 +423,10 @@ export const getGRNsByProject = async (req: AuthRequest, res: Response) => {
 // Update GRN status
 export const updateGRNStatus = async (req: AuthRequest, res: Response) => {
   try {
+    if (!canManageGRN(req.role)) {
+      return error(res, 'Insufficient Permissions', 403);
+    }
+
     const { id } = req.params;
     const { status } = req.body;
 
@@ -383,8 +464,10 @@ export const updateGRNStatus = async (req: AuthRequest, res: Response) => {
       },
     });
 
-    // If GRN is rejected, we need to recalculate PO status
+    // If GRN is rejected, reverse its stock movements and recalculate PO status
     if (status === 'REJECTED') {
+      await reverseGrnStockMovements(id as string);
+
       // Get all non-rejected GRNs for this PO
       const validGRNs = await prisma.gRN.findMany({
         where: {
@@ -446,6 +529,10 @@ export const updateGRNStatus = async (req: AuthRequest, res: Response) => {
 // Update GRN
 export const updateGRN = async (req: AuthRequest, res: Response) => {
   try {
+    if (!canManageGRN(req.role)) {
+      return error(res, 'Insufficient Permissions', 403);
+    }
+
     const { id } = req.params;
     const { receivedBy, receivedDate, remarks, items } = req.body;
 
@@ -459,6 +546,9 @@ export const updateGRN = async (req: AuthRequest, res: Response) => {
         purchaseOrder: {
           include: {
             items: true,
+            materialRequest: {
+              select: { projectId: true },
+            },
           },
         },
       },
@@ -558,6 +648,19 @@ export const updateGRN = async (req: AuthRequest, res: Response) => {
           data: { status: 'PARTIALLY_RECEIVED' },
         });
       }
+
+      // Re-derive stock movements from the new quantities (old ones for this GRN are discarded)
+      await reverseGrnStockMovements(id as string);
+      const poItemsById = new Map<string, PoItemLookup>(
+        existingGRN.purchaseOrder.items.map((i) => [i.id, { itemName: i.itemName, unit: i.unit }])
+      );
+      await recordGrnStockMovements(
+        id as string,
+        existingGRN.purchaseOrder.materialRequest.projectId,
+        req.userId,
+        grnItems,
+        poItemsById
+      );
     }
 
     const updatedGRN = await prisma.gRN.update({
@@ -591,6 +694,10 @@ export const updateGRN = async (req: AuthRequest, res: Response) => {
 // Delete GRN
 export const deleteGRN = async (req: AuthRequest, res: Response) => {
   try {
+    if (!canManageGRN(req.role)) {
+      return error(res, 'Insufficient Permissions', 403);
+    }
+
     const { id } = req.params;
 
     const existingGRN = await prisma.gRN.findUnique({
@@ -617,6 +724,9 @@ export const deleteGRN = async (req: AuthRequest, res: Response) => {
     await prisma.gRN.delete({
       where: { id: id as string },
     });
+
+    // Deleted GRN should no longer contribute to stock
+    await reverseGrnStockMovements(id as string);
 
     // Recalculate PO status
     const validGRNs = await prisma.gRN.findMany({

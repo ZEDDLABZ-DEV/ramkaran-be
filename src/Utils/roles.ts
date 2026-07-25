@@ -9,6 +9,10 @@ export function isAccountantRole(role?: string): boolean {
   return role?.toLowerCase() === 'accountant';
 }
 
+export function isSupervisorRole(role?: string): boolean {
+  return role?.toLowerCase() === 'supervisor';
+}
+
 /** Books module: admins and accountants can add & list client payments and project expenses. */
 export function canRecordBooksEntries(role?: string): boolean {
   return isAdminRole(role) || isAccountantRole(role);
